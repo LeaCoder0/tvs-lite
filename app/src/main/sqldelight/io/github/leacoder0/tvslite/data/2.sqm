@@ -1,0 +1,15 @@
+-- v2 -> v3: settings_history for the bike-settings writes. Additive; no existing table changes.
+CREATE TABLE settings_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t_ms INTEGER NOT NULL,
+    setting TEXT NOT NULL,
+    old_value TEXT NOT NULL,
+    new_value TEXT NOT NULL,
+    frame_hex TEXT NOT NULL,
+    wire_hex TEXT,
+    result TEXT,
+    unknown_rx TEXT,
+    captured_frames INTEGER
+);
+
+CREATE INDEX settings_history_t ON settings_history(t_ms);

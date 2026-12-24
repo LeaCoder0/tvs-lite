@@ -1,0 +1,19 @@
+-- v3 -> v4: mileage + refuel detection. Additive; every existing row is kept.
+-- fuel_counts / fuel_km NULL = not computed yet: the startup backfill recomputes them from the
+-- ride's stored raw frames (RideStore.backfillFuel).
+ALTER TABLE ride ADD COLUMN fuel_counts INTEGER;
+ALTER TABLE ride ADD COLUMN fuel_km REAL;
+
+CREATE TABLE refuel (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    detected_ms INTEGER NOT NULL,
+    ride_id_after INTEGER,
+    fuel_before INTEGER,
+    fuel_after INTEGER,
+    litres REAL,
+    full_tank INTEGER,
+    skipped INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX refuel_ride_after ON refuel(ride_id_after);
+CREATE INDEX refuel_t ON refuel(detected_ms);

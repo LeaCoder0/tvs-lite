@@ -1,0 +1,17 @@
+-- v1 -> v2: raw_frame.ride_id becomes nullable (connection-start capture outside rides).
+-- SQLite cannot drop NOT NULL in place: copy into a new table, then swap. Every row is kept.
+CREATE TABLE raw_frame_v2 (
+    ride_id INTEGER,
+    t_ms INTEGER NOT NULL,
+    dir TEXT NOT NULL,
+    hex TEXT NOT NULL
+);
+
+INSERT INTO raw_frame_v2 (ride_id, t_ms, dir, hex) SELECT ride_id, t_ms, dir, hex FROM raw_frame;
+
+DROP TABLE raw_frame;
+
+ALTER TABLE raw_frame_v2 RENAME TO raw_frame;
+
+CREATE INDEX raw_frame_ride_t ON raw_frame(ride_id, t_ms);
+CREATE INDEX raw_frame_t ON raw_frame(t_ms);

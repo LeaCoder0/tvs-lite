@@ -1,0 +1,158 @@
+-- Ride summaries are kept forever; sample / raw_frame rows are swept after 365 days.
+-- A ride with end_reason NULL is open; its end_ms is the last time the bike was active.
+-- Schema v4 (3.sqm): fuel_counts = summed 0x18 injection-counter increases (FuelCounter), fuel_km =
+-- the odometer distance over the same readings; NULL = not computed yet (startup backfill from raw
+-- frames). fuel_start_pct / fuel_end_pct hold the 0x10[6] reading (not a %): median of the first /
+-- last 10 s (FuelTrack).
+CREATE TABLE ride (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    start_ms INTEGER NOT NULL,
+    end_ms INTEGER NOT NULL,
+    start_odo_km REAL,
+    end_odo_km REAL,
+    distance_km REAL NOT NULL,
+    moving_s INTEGER NOT NULL,
+    max_speed INTEGER NOT NULL,
+    avg_moving_speed REAL NOT NULL,
+    max_rpm INTEGER NOT NULL,
+    fuel_start_pct INTEGER,
+    fuel_end_pct INTEGER,
+    max_lean_raw INTEGER,
+    urban_s INTEGER NOT NULL,
+    sport_s INTEGER NOT NULL,
+    rain_s INTEGER NOT NULL,
+    other_s INTEGER NOT NULL,
+    end_reason TEXT,
+    fuel_counts INTEGER,
+    fuel_km REAL
+);
+
+CREATE INDEX ride_start ON ride(start_ms);
+
+-- 1 Hz while a ride is open. NULL = no value decoded yet. ignition: 0/1.
+-- Schema v5 (4.sqm): fuel_total = the ride's injection counts so far (ride.fuel_counts at this
+-- moment); NULL = not computed yet (startup backfill from raw frames) or no counter data.
+CREATE TABLE sample (
+    ride_id INTEGER NOT NULL,
+    t_ms INTEGER NOT NULL,
+    speed INTEGER,
+    rpm INTEGER,
+    gear INTEGER,
+    throttle INTEGER,
+    fuel_pct INTEGER,
+    odo_km REAL,
+    ride_mode INTEGER,
+    lean_raw INTEGER,
+    ems_volts REAL,
+    ignition INTEGER,
+    fuel_total INTEGER
+);
+
+CREATE INDEX sample_ride_t ON sample(ride_id, t_ms);
+CREATE INDEX sample_t ON sample(t_ms);
+
+-- Frames exactly as seen on the air (XOR-masked wire bytes). dir: RX | TX | NOTE (hex = note text).
+-- ride_id NULL: captured in the first 60 s of a connection outside any ride (schema v2, 1.sqm).
+CREATE TABLE raw_frame (
+    ride_id INTEGER,
+    t_ms INTEGER NOT NULL,
+    dir TEXT NOT NULL,
+    hex TEXT NOT NULL
+);
+
+CREATE INDEX raw_frame_ride_t ON raw_frame(ride_id, t_ms);
+CREATE INDEX raw_frame_t ON raw_frame(t_ms);
+
+insertRide:
+INSERT INTO ride (start_ms, end_ms, start_odo_km, end_odo_km, distance_km, moving_s, max_speed,
+    avg_moving_speed, max_rpm, fuel_start_pct, fuel_end_pct, max_lean_raw,
+    urban_s, sport_s, rain_s, other_s, end_reason, fuel_counts, fuel_km)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastInsertId:
+-- AUTOINCREMENT ids only grow, so inside the insert transaction this is the new row.
+SELECT MAX(id) FROM ride;
+
+updateRide:
+UPDATE ride SET end_ms = ?, start_odo_km = ?, end_odo_km = ?, distance_km = ?, moving_s = ?,
+    max_speed = ?, avg_moving_speed = ?, max_rpm = ?, fuel_start_pct = ?, fuel_end_pct = ?,
+    max_lean_raw = ?, urban_s = ?, sport_s = ?, rain_s = ?, other_s = ?, end_reason = ?,
+    fuel_counts = ?, fuel_km = ?
+WHERE id = ?;
+
+closeRide:
+UPDATE ride SET end_reason = ? WHERE id = ? AND end_reason IS NULL;
+
+selectRides:
+SELECT * FROM ride ORDER BY start_ms DESC;
+
+selectRide:
+SELECT * FROM ride WHERE id = ?;
+
+selectOpenRides:
+SELECT * FROM ride WHERE end_reason IS NULL ORDER BY start_ms DESC;
+
+selectRidesWithoutFuel:
+-- Closed rides whose fuel accounting predates schema v4; the open ride belongs to the recorder.
+SELECT id FROM ride WHERE fuel_counts IS NULL AND end_reason IS NOT NULL ORDER BY start_ms;
+
+selectRideRxFrames:
+-- In time order.
+SELECT t_ms, hex FROM raw_frame WHERE ride_id = ? AND dir = 'RX' ORDER BY t_ms;
+
+setRideFuel:
+-- Backfill: only rides still without fuel data, so a re-run never overwrites. The fuel readings
+-- become the window medians when the frames have them.
+UPDATE ride SET fuel_counts = ?, fuel_km = ?, fuel_start_pct = coalesce(?, fuel_start_pct),
+    fuel_end_pct = coalesce(?, fuel_end_pct)
+WHERE id = ? AND fuel_counts IS NULL;
+
+lastSampleAt:
+SELECT MAX(t_ms) FROM sample WHERE ride_id = ?;
+
+insertSample:
+INSERT INTO sample (ride_id, t_ms, speed, rpm, gear, throttle, fuel_pct, odo_km, ride_mode,
+    lean_raw, ems_volts, ignition, fuel_total)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectRidesWithoutSampleFuel:
+-- Closed rides with samples that predate schema v5; the open ride belongs to the recorder.
+SELECT DISTINCT sample.ride_id FROM sample JOIN ride ON ride.id = sample.ride_id
+WHERE sample.fuel_total IS NULL AND ride.end_reason IS NOT NULL ORDER BY sample.ride_id;
+
+selectSampleTimes:
+SELECT t_ms FROM sample WHERE ride_id = ? ORDER BY t_ms;
+
+setSampleFuel:
+-- Backfill: only samples still without fuel data, so a re-run never overwrites.
+UPDATE sample SET fuel_total = ? WHERE ride_id = ? AND t_ms = ? AND fuel_total IS NULL;
+
+selectSamples:
+SELECT * FROM sample WHERE ride_id = ? ORDER BY t_ms;
+
+countSamples:
+SELECT COUNT(*) FROM sample;
+
+insertFrame:
+INSERT INTO raw_frame (ride_id, t_ms, dir, hex) VALUES (?, ?, ?, ?);
+
+countFrames:
+SELECT COUNT(*) FROM raw_frame;
+
+countConnectionFrames:
+SELECT COUNT(*) FROM raw_frame WHERE ride_id IS NULL;
+
+deleteSamplesBefore:
+DELETE FROM sample WHERE t_ms < ?;
+
+deleteFramesBefore:
+DELETE FROM raw_frame WHERE t_ms < ?;
+
+deleteRideSamples:
+DELETE FROM sample WHERE ride_id = ?;
+
+deleteRideFrames:
+DELETE FROM raw_frame WHERE ride_id = ?;
+
+deleteRide:
+DELETE FROM ride WHERE id = ?;

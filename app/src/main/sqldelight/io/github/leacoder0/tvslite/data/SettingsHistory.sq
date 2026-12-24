@@ -1,0 +1,39 @@
+-- One row per stored-setting write attempt from TVS Lite (schema v3, 2.sqm).
+-- old_value: the value TVS Lite last got acknowledged, or "unknown" (the bike can't be read back).
+-- frame_hex: the plaintext 5B 73 frame; wire_hex: the XOR-masked bytes (NULL if the mask is unknown).
+-- result: the GATT outcome, NULL while pending. unknown_rx: RX frame ids outside the known set seen
+-- in the 15 s after the write ("0x2A, 0x73"), NULL = none. captured_frames: frames in that window,
+-- NULL until it closed.
+CREATE TABLE settings_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t_ms INTEGER NOT NULL,
+    setting TEXT NOT NULL,
+    old_value TEXT NOT NULL,
+    new_value TEXT NOT NULL,
+    frame_hex TEXT NOT NULL,
+    wire_hex TEXT,
+    result TEXT,
+    unknown_rx TEXT,
+    captured_frames INTEGER
+);
+
+CREATE INDEX settings_history_t ON settings_history(t_ms);
+
+insertHistory:
+INSERT INTO settings_history (t_ms, setting, old_value, new_value, frame_hex, wire_hex)
+VALUES (?, ?, ?, ?, ?, ?);
+
+lastHistoryId:
+SELECT MAX(id) FROM settings_history;
+
+setResult:
+UPDATE settings_history SET result = ? WHERE id = ?;
+
+setUnknownRx:
+UPDATE settings_history SET unknown_rx = ? WHERE id = ?;
+
+setCapturedFrames:
+UPDATE settings_history SET captured_frames = ? WHERE id = ?;
+
+selectHistory:
+SELECT * FROM settings_history ORDER BY t_ms DESC, id DESC;

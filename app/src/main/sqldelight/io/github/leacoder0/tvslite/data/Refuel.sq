@@ -1,0 +1,32 @@
+-- Refuels (schema v4, 3.sqm): detected from the ride history (RefuelDetector) or logged by hand.
+-- detected_ms: the start of the ride after a detected refuel, or the time a manual one was logged.
+-- ride_id_after: the ride a detected refuel precedes (unique), NULL when logged by hand.
+-- fuel_before / fuel_after: the 0x10[6] readings (previous ride's end median, this ride's start
+-- median); NULL when unknown. litres NULL + skipped 0 = waiting for the user's answer.
+-- full_tank: 1 filled to full, 0 not, NULL unanswered.
+CREATE TABLE refuel (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    detected_ms INTEGER NOT NULL,
+    ride_id_after INTEGER,
+    fuel_before INTEGER,
+    fuel_after INTEGER,
+    litres REAL,
+    full_tank INTEGER,
+    skipped INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX refuel_ride_after ON refuel(ride_id_after);
+CREATE INDEX refuel_t ON refuel(detected_ms);
+
+insertRefuel:
+INSERT OR IGNORE INTO refuel (detected_ms, ride_id_after, fuel_before, fuel_after, litres, full_tank, skipped)
+VALUES (?, ?, ?, ?, ?, ?, 0);
+
+answerRefuel:
+UPDATE refuel SET litres = ?, full_tank = ?, skipped = 0 WHERE id = ?;
+
+skipRefuel:
+UPDATE refuel SET skipped = 1 WHERE id = ? AND litres IS NULL;
+
+selectRefuels:
+SELECT * FROM refuel ORDER BY detected_ms, id;

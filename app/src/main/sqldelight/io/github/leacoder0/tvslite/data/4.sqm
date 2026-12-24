@@ -1,0 +1,5 @@
+-- v4 -> v5: per-second fuel for the ride analysis. Additive; every existing row is kept.
+-- sample.fuel_total = the ride's summed injection counts (FuelTrack.counts) when the sample was
+-- taken; NULL = not computed yet: the startup backfill replays the ride's stored raw frames
+-- (RideStore.backfillSampleFuel).
+ALTER TABLE sample ADD COLUMN fuel_total INTEGER;
